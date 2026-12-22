@@ -1,0 +1,134 @@
+
+import {
+    Routes,
+    Route,
+    Navigate,
+    Outlet
+} from "react-router-dom";
+
+import { useAuth } from "../context/AuthContext";
+
+import AuthLayout from "../layouts/AuthLayout";
+import AdminLayout from "../layouts/AdminLayout";
+import WarehouseLayout from "../layouts/WarehouseLayout";
+
+import Login from "../pages/auth/Login";
+import Register from "../pages/auth/Register";
+
+import AdminDashboard from "../pages/admin/Dashboard";
+import WarehouseDashboard from "../pages/warehouse/Dashboard";
+
+import Products from "../pages/Products";
+import Stock from "../pages/Stock";
+import Suppliers from "../pages/Suppliers";
+import Purchases from "../pages/Purchases";
+import Sales from "../pages/Sales";
+import Alerts from "../pages/Alerts";
+import Transactions from "../pages/Transactions";
+import Reports from "../pages/Reports";
+import Settings from "../pages/Settings";
+
+function RoleRedirect() {
+    const { user } = useAuth();
+
+    if (!user) return <Navigate to="/login" replace />;
+
+    return (
+        <Navigate
+            to={
+                user.role === "admin"
+                    ? "/admin/dashboard"
+                    : "/warehouse/dashboard"
+            }
+            replace
+        />
+    );
+}
+
+function GuestOnly() {
+    const { isAuthenticated } = useAuth();
+
+    return isAuthenticated
+        ? <RoleRedirect />
+        : <Outlet />;
+}
+
+function ProtectedRoute({ role }) {
+    const { user } = useAuth();
+
+    if (!user) {
+        return <Navigate to="/login" replace />;
+    }
+
+    if (user.role !== role) {
+        return <RoleRedirect />;
+    }
+
+    return <Outlet />;
+}
+
+function PlaceholderPage() {
+    return (
+        <div className="page-container">
+            <div className="page-header">
+                <h1>Module Coming Soon</h1>
+                <p>
+                    This module will be implemented in the upcoming development stages.
+                </p>
+            </div>
+        </div>
+    );
+}
+
+function AppRoutes() {
+    return (
+        <Routes>
+            <Route path="/" element={<RoleRedirect />} />
+
+            {/* Authentication Routes */}
+            <Route element={<GuestOnly />}>
+                <Route element={<AuthLayout />}>
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/register" element={<Register />} />
+                </Route>
+            </Route>
+
+            {/* Admin Routes */}
+            <Route element={<ProtectedRoute role="admin" />}>
+                <Route path="/admin" element={<AdminLayout />}>
+                    <Route path="dashboard" element={<AdminDashboard />} />
+                    <Route path="products" element={<Products />} />
+                    <Route path="stock" element={<Stock />} />
+                    <Route path="suppliers" element={<Suppliers />} />
+                    <Route path="purchases" element={<Purchases />} />
+                    <Route path="sales" element={<Sales />} />
+                    <Route path="alerts" element={<Alerts />} />
+                    <Route path="transactions" element={<Transactions />} />
+                    <Route path="reports" element={<Reports />} />
+                    <Route path="settings" element={<Settings />} />
+
+                </Route>
+            </Route>
+
+            {/* Warehouse Routes */}
+            <Route element={<ProtectedRoute role="warehouse" />}>
+                <Route path="/warehouse" element={<WarehouseLayout />}>
+                    <Route path="dashboard" element={<WarehouseDashboard />} />
+                    <Route path="products" element={<Products />} />
+                    <Route path="stock" element={<Stock />} />
+                    <Route path="suppliers" element={<Suppliers />} />
+                    <Route path="purchases" element={<Purchases />} />
+                    <Route path="sales" element={<Sales />} />
+                    <Route path="alerts" element={<Alerts />} />
+                    <Route path="transactions" element={<Transactions />} />
+                    <Route path="settings" element={<Settings />} />
+                </Route>
+            </Route>
+
+            {/* Unknown Routes */}
+            <Route path="*" element={<RoleRedirect />} />
+        </Routes>
+    );
+}
+
+export default AppRoutes;
