@@ -52,6 +52,7 @@ function Products() {
     addProduct,
     updateProduct,
     deleteProduct,
+    loading,
   } = useInventory();
 
   const { user } = useAuth();
@@ -67,6 +68,10 @@ function Products() {
 
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState("");
+  const [pageError, setPageError] = useState("");
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   const categories = useMemo(
     () => [...new Set(products.map((item) => item.category).filter(Boolean))],
@@ -78,8 +83,8 @@ function Products() {
       const searchValue = search.toLowerCase().trim();
 
       const matchesSearch =
-        product.name.toLowerCase().includes(searchValue) ||
-        product.sku.toLowerCase().includes(searchValue);
+        (product.name || "").toLowerCase().includes(searchValue) ||
+        (product.sku || "").toLowerCase().includes(searchValue);
 
       const matchesCategory =
         categoryFilter === "All" ||
@@ -116,6 +121,7 @@ function Products() {
     setEditingProduct(null);
     setFormData(EMPTY_FORM);
     setFormError("");
+    setPageError("");
     setShowModal(true);
   };
 
@@ -134,10 +140,13 @@ function Products() {
     });
 
     setFormError("");
+    setPageError("");
     setShowModal(true);
   };
 
   const closeModal = () => {
+    if (isSaving) return;
+
     setShowModal(false);
     setEditingProduct(null);
     setFormData(EMPTY_FORM);
@@ -153,15 +162,21 @@ function Products() {
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError("");
+    setPageError("");
 
     const name = formData.name.trim();
     const sku = formData.sku.trim().toUpperCase();
 
-    if (!name || !sku || formData.quantity === "" ||
-      formData.minStock === "" || formData.price === "") {
+    if (
+      !name ||
+      !sku ||
+      formData.quantity === "" ||
+      formData.minStock === "" ||
+      formData.price === ""
+    ) {
       setFormError("Please fill in all required fields.");
       return;
     }
@@ -208,22 +223,46 @@ function Products() {
       status: formData.status,
     };
 
-    if (editingProduct) {
-      updateProduct(editingProduct.id, productData);
-    } else {
-      addProduct(productData);
-    }
+    try {
+      setIsSaving(true);
 
-    closeModal();
+      if (editingProduct) {
+        await updateProduct(editingProduct.id, productData);
+      } else {
+        await addProduct(productData);
+      }
+
+      setShowModal(false);
+      setEditingProduct(null);
+      setFormData(EMPTY_FORM);
+      setFormError("");
+    } catch (error) {
+      setFormError(
+        error.message || "Unable to save the product. Please try again."
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleDelete = (product) => {
+  const handleDelete = async (product) => {
     const confirmed = window.confirm(
       `Are you sure you want to delete "${product.name}"?`
     );
 
-    if (confirmed) {
-      deleteProduct(product.id);
+    if (!confirmed) return;
+
+    setPageError("");
+
+    try {
+      setDeletingId(product.id);
+      await deleteProduct(product.id);
+    } catch (error) {
+      setPageError(
+        error.message || "Unable to delete the product. Please try again."
+      );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -245,6 +284,12 @@ function Products() {
           </button>
         )}
       </div>
+
+      {pageError && (
+        <div className="product-form-error">
+          {pageError}
+        </div>
+      )}
 
       {/* Summary cards */}
       <div className="product-stats">
@@ -400,6 +445,7 @@ function Products() {
                             className="product-action-btn edit"
                             onClick={() => openEditModal(product)}
                             title="Edit product"
+                            disabled={deletingId === product.id}
                           >
                             <FiEdit2 />
                           </button>
@@ -408,6 +454,7 @@ function Products() {
                             className="product-action-btn delete"
                             onClick={() => handleDelete(product)}
                             title="Delete product"
+                            disabled={deletingId === product.id}
                           >
                             <FiTrash2 />
                           </button>
@@ -425,8 +472,12 @@ function Products() {
                     className="products-empty"
                   >
                     <FiPackage />
-                    <strong>No products found</strong>
-                    <span>Try changing your search or filters.</span>
+                    <strong>
+                      {loading ? "Loading products..." : "No products found"}
+                    </strong>
+                    {!loading && (
+                      <span>Try changing your search or filters.</span>
+                    )}
                   </td>
                 </tr>
               )}
@@ -461,6 +512,7 @@ function Products() {
                 type="button"
                 className="product-modal-close"
                 onClick={closeModal}
+                disabled={isSaving}
               >
                 <FiX />
               </button>
@@ -481,6 +533,7 @@ function Products() {
                     value={formData.name}
                     onChange={handleChange}
                     placeholder="Enter product name"
+                    required
                   />
                 </div>
 
@@ -491,6 +544,7 @@ function Products() {
                     value={formData.sku}
                     onChange={handleChange}
                     placeholder="e.g. ELEC-004"
+                    required
                   />
                 </div>
 
@@ -519,8 +573,8 @@ function Products() {
                     <option value="">Select Supplier</option>
 
                     {suppliers
-                      .filter(supplier => supplier.status === "Active")
-                      .map(supplier => (
+                      .filter((supplier) => supplier.status === "Active")
+                      .map((supplier) => (
                         <option key={supplier.id} value={supplier.name}>
                           {supplier.name}
                         </option>
@@ -538,6 +592,7 @@ function Products() {
                     value={formData.quantity}
                     onChange={handleChange}
                     placeholder="Enter quantity"
+                    required
                   />
                 </div>
 
@@ -551,6 +606,7 @@ function Products() {
                     value={formData.minStock}
                     onChange={handleChange}
                     placeholder="Enter minimum stock"
+                    required
                   />
                 </div>
 
@@ -564,6 +620,7 @@ function Products() {
                     value={formData.price}
                     onChange={handleChange}
                     placeholder="Enter product price"
+                    required
                   />
                 </div>
 
@@ -585,6 +642,7 @@ function Products() {
                   type="button"
                   className="product-cancel-btn"
                   onClick={closeModal}
+                  disabled={isSaving}
                 >
                   Cancel
                 </button>
@@ -592,9 +650,14 @@ function Products() {
                 <button
                   type="submit"
                   className="product-primary-btn"
+                  disabled={isSaving}
                 >
                   <FiPlus />
-                  {editingProduct ? "Save Changes" : "Add Product"}
+                  {isSaving
+                    ? "Saving..."
+                    : editingProduct
+                    ? "Save Changes"
+                    : "Add Product"}
                 </button>
               </div>
             </form>

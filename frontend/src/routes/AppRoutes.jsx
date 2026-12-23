@@ -3,7 +3,7 @@ import {
     Routes,
     Route,
     Navigate,
-    Outlet
+    Outlet,
 } from "react-router-dom";
 
 import { useAuth } from "../context/AuthContext";
@@ -28,10 +28,27 @@ import Transactions from "../pages/Transactions";
 import Reports from "../pages/Reports";
 import Settings from "../pages/Settings";
 
-function RoleRedirect() {
-    const { user } = useAuth();
+function LoadingScreen() {
+    return (
+        <div className="page-container">
+            <div className="page-header">
+                <h2>Loading StockFlow...</h2>
+                <p>Please wait while we verify your account.</p>
+            </div>
+        </div>
+    );
+}
 
-    if (!user) return <Navigate to="/login" replace />;
+function RoleRedirect() {
+    const { user, isLoading } = useAuth();
+
+    if (isLoading) {
+        return <LoadingScreen />;
+    }
+
+    if (!user) {
+        return <Navigate to="/login" replace />;
+    }
 
     return (
         <Navigate
@@ -46,7 +63,11 @@ function RoleRedirect() {
 }
 
 function GuestOnly() {
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated, isLoading } = useAuth();
+
+    if (isLoading) {
+        return <LoadingScreen />;
+    }
 
     return isAuthenticated
         ? <RoleRedirect />
@@ -54,7 +75,11 @@ function GuestOnly() {
 }
 
 function ProtectedRoute({ role }) {
-    const { user } = useAuth();
+    const { user, isLoading } = useAuth();
+
+    if (isLoading) {
+        return <LoadingScreen />;
+    }
 
     if (!user) {
         return <Navigate to="/login" replace />;
@@ -106,7 +131,6 @@ function AppRoutes() {
                     <Route path="transactions" element={<Transactions />} />
                     <Route path="reports" element={<Reports />} />
                     <Route path="settings" element={<Settings />} />
-
                 </Route>
             </Route>
 

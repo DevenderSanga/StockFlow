@@ -8,24 +8,9 @@ import {
     FiLogIn,
     FiEye,
     FiEyeOff,
-    FiShield,
-    FiPackage,
 } from "react-icons/fi";
 
 import { useAuth } from "../../context/AuthContext";
-
-const DEMO_CREDENTIALS = {
-    admin: {
-        email: "admin@inventory.com",
-        password: "admin123",
-        role: "admin",
-    },
-    warehouse: {
-        email: "warehouse@inventory.com",
-        password: "warehouse123",
-        role: "warehouse",
-    },
-};
 
 const Login = () => {
     const { login } = useAuth();
@@ -39,19 +24,11 @@ const Login = () => {
 
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState("");
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const successMessage = location.state?.message;
 
-    const handleDemoLogin = (selectedRole) => {
-        const credentials = DEMO_CREDENTIALS[selectedRole];
-
-        setEmail(credentials.email);
-        setPassword(credentials.password);
-        setRole(credentials.role);
-        setError("");
-    };
-
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
 
         setError("");
@@ -61,17 +38,25 @@ const Login = () => {
             return;
         }
 
-        const result = login(email, password, role);
+        try {
+            setIsSubmitting(true);
 
-        if (!result.success) {
-            setError(result.message);
-            return;
-        }
+            const result = await login(email, password, role);
 
-        if (result.user.role === "admin") {
-            navigate("/admin/dashboard", { replace: true });
-        } else if (result.user.role === "warehouse") {
-            navigate("/warehouse/dashboard", { replace: true });
+            if (!result.success) {
+                setError(result.message);
+                return;
+            }
+
+            if (result.user.role === "admin") {
+                navigate("/admin/dashboard", { replace: true });
+            } else if (result.user.role === "warehouse") {
+                navigate("/warehouse/dashboard", { replace: true });
+            }
+        } catch (error) {
+            setError("Unable to login. Please try again.");
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -112,6 +97,7 @@ const Login = () => {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             autoComplete="username"
+                            required
                         />
                     </div>
                 </div>
@@ -128,6 +114,7 @@ const Login = () => {
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             autoComplete="current-password"
+                            required
                         />
 
                         <button
@@ -150,64 +137,24 @@ const Login = () => {
                         className="auth-select"
                         value={role}
                         onChange={(e) => setRole(e.target.value)}
+                        required
                     >
                         <option value="admin">Admin</option>
                         <option value="warehouse">Warehouse</option>
                     </select>
                 </div>
 
-                <button type="submit" className="auth-submit">
+                <button
+                    type="submit"
+                    className="auth-submit"
+                    disabled={isSubmitting}
+                >
                     <FiLogIn />
-                    <span>Login to Account</span>
+                    <span>
+                        {isSubmitting ? "Signing in..." : "Login to Account"}
+                    </span>
                 </button>
             </form>
-
-
-
-            {/* Compact Demo Credentials */}
-            <div className="demo-credentials">
-                <div className="demo-heading">
-                    <h3>Demo Accounts</h3>
-                    <span>Quick login access</span>
-                </div>
-
-                <div className="demo-accounts-grid">
-                    <div className="demo-account">
-                        <div className="demo-account-title">
-                            <FiShield />
-                            <strong>Admin</strong>
-                        </div>
-
-                        <p>admin@inventory.com</p>
-                        <p>admin123</p>
-
-                        <button
-                            type="button"
-                            onClick={() => handleDemoLogin("admin")}
-                        >
-                            Use Admin
-                        </button>
-                    </div>
-
-                    <div className="demo-account">
-                        <div className="demo-account-title">
-                            <FiPackage />
-                            <strong>Warehouse</strong>
-                        </div>
-
-                        <p>warehouse@inventory.com</p>
-                        <p>warehouse123</p>
-
-                        <button
-                            type="button"
-                            onClick={() => handleDemoLogin("warehouse")}
-                        >
-                            Use Warehouse
-                        </button>
-                    </div>
-                </div>
-            </div>
-
 
             <div className="auth-bottom">
                 <p>

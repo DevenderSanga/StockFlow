@@ -1,244 +1,679 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
-  useState
+  useMemo,
+  useState,
 } from "react";
 
-import { storage } from "../utils/storage";
-
-import {
-  initialProducts,
-  initialSuppliers,
-  initialTransactions
-} from "../data/initialData";
+import API_BASE_URL from "../services/api";
+import { useAuth } from "./AuthContext";
 
 const InventoryContext = createContext(null);
 
-export function InventoryProvider({ children }) {
-  const [products, setProducts] = useState(
-    () => storage.get("ims_products", initialProducts)
-  );
+const TOKEN_KEY = "stockflow_token";
 
-  const [suppliers, setSuppliers] = useState(() => {
-    const saved = storage.get("ims_suppliers", initialSuppliers);
+// --------------------------------------------------
+// API HELPER
+// --------------------------------------------------
 
-    return (Array.isArray(saved) ? saved : []).map((supplier, index) => {
-      if (typeof supplier === "string") {
-        return {
-          id: `SUP${index + 1}`,
-          name: supplier,
-          contactPerson: "",
-          email: "",
-          phone: "",
-          address: "",
-          status: "Active"
-        };
-      }
+const apiRequest = async (path, options = {}) => {
+  const token = localStorage.getItem(TOKEN_KEY);
 
-      return {
-        id: supplier.id || `SUP${index + 1}`,
-        name: supplier.name || supplier.companyName || "",
-        contactPerson: supplier.contactPerson || "",
-        email: supplier.email || "",
-        phone: supplier.phone || "",
-        address: supplier.address || "",
-        status: supplier.status || "Active"
-      };
-    });
+  const headers = {
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...options.headers,
+  };
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
   });
 
-  const [transactions, setTransactions] = useState(
-    () => storage.get("ims_transactions", initialTransactions)
+  let data = {};
+
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+
+  if (!response.ok) {
+    throw new Error(data.message || "Something went wrong.");
+  }
+
+  return data;
+};
+
+// --------------------------------------------------
+// NORMALIZE BACKEND DATA
+// MongoDB uses _id. Existing frontend pages use id.
+// --------------------------------------------------
+
+const getId = value => {
+  if (!value) return "";
+
+  if (typeof value === "object") {
+    return String(value._id || value.id || "");
+  }
+
+  return String(value);
+};
+
+const normalizeProduct = product => ({
+  ...product,
+  id: getId(product._id || product.id),
+  supplier:
+    typeof product.supplier === "object"
+      ? product.supplier?.name || ""
+      : product.supplier || "",
+  quantity: Number(product.quantity || 0),
+  minStock: Number(product.minStock || 0),
+  price: Number(product.price || 0),
+});
+
+const normalizeSupplier = supplier => ({
+  ...supplier,
+  id: getId(supplier._id || supplier.id),
+  name: supplier.name || supplier.companyName || "",
+  contactPerson: supplier.contactPerson || "",
+  email: supplier.email || "",
+  phone: supplier.phone || "",
+  address: supplier.address || "",
+  status: supplier.status || "Active",
+});
+
+const normalizeMovement = (movement, productList = []) => {
+  const product = movement.product;
+  const productId = getId(
+    product?._id || product || movement.productId
   );
 
-  // Purchase orders
-  const [purchases, setPurchases] = useState(
-    () => storage.get("ims_purchases", [])
+  const matchingProduct = productList.find(
+    item => item.id === productId
   );
 
-  // Persist data
-  useEffect(() => {
-    storage.set("ims_products", products);
-  }, [products]);
+  const productName =
+    product?.name ||
+    matchingProduct?.name ||
+    movement.productName ||
+    "Unknown Product";
+
+  return {
+    ...movement,
+    id: getId(movement._id || movement.id),
+    productId,
+    productName,
+    product: productName,
+    sku: product?.sku || matchingProduct?.sku || movement.sku || "",
+    type: movement.type || "",
+    quantity: Number(movement.quantity || 0),
+    previousQuantity: Number(movement.previousQuantity || 0),
+    newQuantity: Number(movement.newQuantity || 0),
+    reference: movement.reference || movement.reason || "",
+    note: movement.reason || movement.note || "",
+    performedBy:
+      movement.createdBy?.name ||
+      movement.performedBy ||
+      "User",
+    date: movement.createdAt || movement.date || "",
+    createdAt: movement.createdAt || "",
+  };
+};
+
+const normalizePurchase = purchase => {
+  const supplier =
+    purchase.supplier && typeof purchase.supplier === "object"
+      ? purchase.supplier
+      : null;
+
+  return {
+    ...purchase,
+    id: getId(purchase._id || purchase.id),
+    supplierId: getId(supplier?._id || purchase.supplier),
+    supplierName:
+      supplier?.name ||
+      purchase.supplierName ||
+      "",
+    items: (purchase.items || []).map(item => {
+      const product =
+        item.product && typeof item.product === "object"
+          ? item.product
+          : null;
+
+      const quantity = Number(item.quantity || 0);
+      const unitPrice = Number(item.unitPrice || 0);
+
+      return {
+        ...item,
+        productId: getId(product?._id || item.product),
+        productName:
+          product?.name ||
+          item.productName ||
+          "Unknown Product",
+        sku: product?.sku || item.sku || "",
+        quantity,
+        unitPrice,
+        total: Number(item.total ?? quantity * unitPrice),
+      };
+    }),
+    totalAmount: Number(purchase.totalAmount || 0),
+    createdBy:
+      purchase.createdBy?.name ||
+      purchase.createdBy ||
+      "User",
+    receivedBy:
+      purchase.receivedBy?.name ||
+      purchase.receivedBy ||
+      "",
+    createdAt: purchase.createdAt || "",
+    receivedAt: purchase.receivedAt || null,
+  };
+};
+
+const normalizeSale = sale => ({
+  ...sale,
+  id: getId(sale._id || sale.id),
+  items: (sale.items || []).map(item => {
+    const product =
+      item.product && typeof item.product === "object"
+        ? item.product
+        : null;
+
+    const quantity = Number(item.quantity || 0);
+    const unitPrice = Number(item.unitPrice || 0);
+
+    return {
+      ...item,
+      productId: getId(product?._id || item.product || item.productId),
+      productName:
+        product?.name ||
+        item.productName ||
+        "Unknown Product",
+      sku: product?.sku || item.sku || "",
+      quantity,
+      unitPrice,
+      total: Number(item.total ?? quantity * unitPrice),
+    };
+  }),
+  totalAmount: Number(sale.totalAmount || 0),
+  createdBy:
+    sale.createdBy?.name ||
+    sale.createdBy ||
+    "User",
+  completedBy:
+    sale.completedBy?.name ||
+    sale.completedBy ||
+    "",
+  createdAt: sale.createdAt || "",
+  completedAt: sale.completedAt || null,
+});
+
+const normalizeAlert = alert => {
+  const product =
+    alert.product && typeof alert.product === "object"
+      ? alert.product
+      : null;
+
+  return {
+    ...alert,
+    id: getId(alert._id || alert.id),
+    productId: getId(product?._id || alert.product),
+    productName:
+      product?.name ||
+      alert.productName ||
+      "Unknown Product",
+    sku: product?.sku || alert.sku || "",
+    quantity: Number(product?.quantity ?? alert.quantity ?? 0),
+    minStock: Number(product?.minStock ?? alert.minStock ?? 0),
+    priority: alert.severity || alert.priority || "Warning",
+    status: alert.status || "Active",
+    createdAt: alert.createdAt || "",
+    resolvedAt: alert.resolvedAt || null,
+  };
+};
+
+const normalizeBusinessTransaction = transaction => ({
+  ...transaction,
+  id: getId(transaction._id || transaction.id),
+  createdBy:
+    transaction.createdBy?.name ||
+    transaction.createdBy ||
+    "User",
+  createdAt: transaction.createdAt || "",
+});
+
+// --------------------------------------------------
+// PROVIDER
+// --------------------------------------------------
+
+export function InventoryProvider({ children }) {
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+
+  const [products, setProducts] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [businessTransactions, setBusinessTransactions] = useState([]);
+  const [purchases, setPurchases] = useState([]);
+  const [sales, setSales] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // --------------------------------------------------
+  // LOAD ALL COMPANY DATA
+  // --------------------------------------------------
+
+  const refreshInventory = useCallback(async () => {
+    if (!localStorage.getItem(TOKEN_KEY)) {
+      setProducts([]);
+      setSuppliers([]);
+      setTransactions([]);
+      setBusinessTransactions([]);
+      setPurchases([]);
+      setSales([]);
+      setAlerts([]);
+
+      return {
+        success: false,
+        message: "You are not authenticated.",
+      };
+    }
+
+    try {
+      const [
+        productData,
+        supplierData,
+        stockData,
+        purchaseData,
+        salesData,
+        transactionData,
+        alertData,
+      ] = await Promise.all([
+        apiRequest("/products"),
+        apiRequest("/suppliers"),
+        apiRequest("/stock"),
+        apiRequest("/purchases"),
+        apiRequest("/sales"),
+        apiRequest("/transactions"),
+        apiRequest("/alerts"),
+      ]);
+
+      const normalizedProducts = (
+        productData.products || []
+      ).map(normalizeProduct);
+
+      const normalizedSuppliers = (
+        supplierData.suppliers || []
+      ).map(normalizeSupplier);
+
+      const normalizedMovements = (
+        stockData.movements || []
+      ).map(movement =>
+        normalizeMovement(movement, normalizedProducts)
+      );
+
+      const normalizedPurchases = (
+        purchaseData.purchases || []
+      ).map(normalizePurchase);
+
+      const normalizedSales = (
+        salesData.sales || []
+      ).map(normalizeSale);
+
+      const normalizedBusinessTransactions = (
+        transactionData.transactions || []
+      ).map(normalizeBusinessTransaction);
+
+      const normalizedAlerts = (
+        alertData.alerts || []
+      ).map(normalizeAlert);
+
+      setProducts(normalizedProducts);
+      setSuppliers(normalizedSuppliers);
+      setTransactions(normalizedMovements);
+      setBusinessTransactions(normalizedBusinessTransactions);
+      setPurchases(normalizedPurchases);
+      setSales(normalizedSales);
+      setAlerts(normalizedAlerts);
+
+      setError("");
+
+      return { success: true };
+    } catch (err) {
+      console.error("Inventory loading failed:", err);
+
+      setError(err.message || "Unable to load inventory data.");
+
+      return {
+        success: false,
+        message: err.message || "Unable to load inventory data.",
+      };
+    }
+  }, []);
+
+  // --------------------------------------------------
+  // LOAD DATA WHEN USER LOGS IN
+  // CLEAR DATA WHEN USER LOGS OUT
+  // --------------------------------------------------
 
   useEffect(() => {
-    storage.set("ims_suppliers", suppliers);
-  }, [suppliers]);
+    let active = true;
 
-  useEffect(() => {
-    storage.set("ims_transactions", transactions);
-  }, [transactions]);
+    const loadData = async () => {
+      if (authLoading) return;
 
-  useEffect(() => {
-    storage.set("ims_purchases", purchases);
-  }, [purchases]);
+      if (!isAuthenticated || !user?.id) {
+        setProducts([]);
+        setSuppliers([]);
+        setTransactions([]);
+        setBusinessTransactions([]);
+        setPurchases([]);
+        setSales([]);
+        setAlerts([]);
+        setError("");
+        setLoading(false);
+        return;
+      }
 
-  // Supplier management
-  const addSupplier = supplier => {
-    const newSupplier = {
-      ...supplier,
-      id: `SUP${Date.now()}`
+      setLoading(true);
+
+      // Prevent showing previously loaded company data.
+      setProducts([]);
+      setSuppliers([]);
+      setTransactions([]);
+      setBusinessTransactions([]);
+      setPurchases([]);
+      setSales([]);
+      setAlerts([]);
+
+      const result = await refreshInventory();
+
+      if (active) {
+        if (!result.success) {
+          setError(result.message);
+        }
+
+        setLoading(false);
+      }
     };
 
-    setSuppliers(prev => [...prev, newSupplier]);
+    loadData();
 
-    return { success: true, supplier: newSupplier };
-  };
+    return () => {
+      active = false;
+    };
+  }, [
+    authLoading,
+    isAuthenticated,
+    user?.id,
+    refreshInventory,
+  ]);
 
-  const updateSupplier = (id, updatedData) => {
-    setSuppliers(prev =>
-      prev.map(supplier =>
-        supplier.id === id
-          ? { ...supplier, ...updatedData }
-          : supplier
-      )
-    );
-  };
+  // --------------------------------------------------
+  // PRODUCT AND STOCK CALCULATIONS
+  // --------------------------------------------------
 
-  const deleteSupplier = id => {
-    setSuppliers(prev =>
-      prev.filter(supplier => supplier.id !== id)
-    );
-  };
-
-  // Product and stock calculations
-  const lowStockProducts = products.filter(
-    product => Number(product.quantity) <= Number(product.minStock)
+  const lowStockProducts = useMemo(
+    () =>
+      products.filter(
+        product =>
+          Number(product.quantity) <= Number(product.minStock)
+      ),
+    [products]
   );
 
   const totalProducts = products.length;
 
-  const totalStock = products.reduce(
-    (total, product) =>
-      total + Number(product.quantity || 0),
-    0
+  const totalStock = useMemo(
+    () =>
+      products.reduce(
+        (total, product) =>
+          total + Number(product.quantity || 0),
+        0
+      ),
+    [products]
   );
 
-  const stockValue = products.reduce(
-    (total, product) =>
-      total +
-      Number(product.quantity || 0) *
-      Number(product.price || 0),
-    0
+  const stockValue = useMemo(
+    () =>
+      products.reduce(
+        (total, product) =>
+          total +
+          Number(product.quantity || 0) *
+            Number(product.price || 0),
+        0
+      ),
+    [products]
   );
 
-  // Product management
-  const addProduct = product => {
-    const newProduct = {
-      ...product,
-      id: `PRD${Date.now()}`
-    };
+  // --------------------------------------------------
+  // PRODUCT MANAGEMENT
+  // --------------------------------------------------
 
-    setProducts(prev => [...prev, newProduct]);
+  const addProduct = async product => {
+    try {
+      const data = await apiRequest("/products", {
+        method: "POST",
+        body: JSON.stringify(product),
+      });
 
-    return { success: true, product: newProduct };
+      await refreshInventory();
+
+      return {
+        success: true,
+        product: data.product
+          ? normalizeProduct(data.product)
+          : null,
+        message: data.message || "Product added successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
   };
 
-  const updateProduct = (id, updatedData) => {
-    setProducts(prev =>
-      prev.map(product =>
-        product.id === id
-          ? { ...product, ...updatedData }
-          : product
-      )
-    );
+  const updateProduct = async (id, updatedData) => {
+    try {
+      const data = await apiRequest(`/products/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(updatedData),
+      });
+
+      await refreshInventory();
+
+      return {
+        success: true,
+        product: data.product
+          ? normalizeProduct(data.product)
+          : null,
+        message: data.message || "Product updated successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
   };
 
-  const deleteProduct = id => {
-    setProducts(prev =>
-      prev.filter(product => product.id !== id)
-    );
+  const deleteProduct = async id => {
+    try {
+      const data = await apiRequest(`/products/${id}`, {
+        method: "DELETE",
+      });
+
+      await refreshInventory();
+
+      return {
+        success: true,
+        message: data.message || "Product deleted successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
   };
 
-  // Stock In / Stock Out
-  const adjustStock = ({
+  // --------------------------------------------------
+  // SUPPLIER MANAGEMENT
+  // --------------------------------------------------
+
+  const addSupplier = async supplier => {
+    try {
+      const data = await apiRequest("/suppliers", {
+        method: "POST",
+        body: JSON.stringify(supplier),
+      });
+
+      await refreshInventory();
+
+      return {
+        success: true,
+        supplier: data.supplier
+          ? normalizeSupplier(data.supplier)
+          : null,
+        message: data.message || "Supplier added successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
+  };
+
+  const updateSupplier = async (id, updatedData) => {
+    try {
+      const data = await apiRequest(`/suppliers/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(updatedData),
+      });
+
+      await refreshInventory();
+
+      return {
+        success: true,
+        supplier: data.supplier
+          ? normalizeSupplier(data.supplier)
+          : null,
+        message: data.message || "Supplier updated successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
+  };
+
+  const deleteSupplier = async id => {
+    try {
+      const data = await apiRequest(`/suppliers/${id}`, {
+        method: "DELETE",
+      });
+
+      await refreshInventory();
+
+      return {
+        success: true,
+        message: data.message || "Supplier deleted successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
+  };
+
+  // --------------------------------------------------
+  // MANUAL STOCK IN / STOCK OUT
+  // --------------------------------------------------
+
+  const adjustStock = async ({
     productId,
     type,
     quantity,
     reference = "",
     note = "",
-    performedBy = "User"
   }) => {
     const amount = Number(quantity);
 
     if (!productId) {
-      return { success: false, message: "Please select a product." };
+      return {
+        success: false,
+        message: "Please select a product.",
+      };
     }
 
     if (!["Stock In", "Stock Out"].includes(type)) {
-      return { success: false, message: "Invalid stock movement type." };
+      return {
+        success: false,
+        message: "Invalid stock movement type.",
+      };
     }
 
     if (!Number.isInteger(amount) || amount <= 0) {
       return {
         success: false,
-        message: "Enter a valid whole-number quantity."
+        message: "Enter a valid whole-number quantity.",
       };
     }
 
-    const product = products.find(item => item.id === productId);
+    const reason = [note, reference]
+      .filter(Boolean)
+      .join(" | ") || "Manual stock adjustment";
 
-    if (!product) {
-      return { success: false, message: "Product not found." };
-    }
+    try {
+      const data = await apiRequest("/stock/adjust", {
+        method: "POST",
+        body: JSON.stringify({
+          productId,
+          type,
+          quantity: amount,
+          reason,
+        }),
+      });
 
-    const currentQuantity = Number(product.quantity || 0);
+      await refreshInventory();
 
-    if (type === "Stock Out" && amount > currentQuantity) {
+      return {
+        success: true,
+        movement: data.movement
+          ? normalizeMovement(data.movement, products)
+          : null,
+        message: data.message || "Stock updated successfully.",
+      };
+    } catch (err) {
       return {
         success: false,
-        message: `Only ${currentQuantity} units are currently available.`
+        message: err.message,
       };
     }
-
-    const newQuantity =
-      type === "Stock In"
-        ? currentQuantity + amount
-        : currentQuantity - amount;
-
-    setProducts(prev =>
-      prev.map(item =>
-        item.id === productId
-          ? { ...item, quantity: newQuantity }
-          : item
-      )
-    );
-
-    const movement = {
-      id: `TRN${Date.now()}`,
-      productId: product.id,
-      productName: product.name,
-      sku: product.sku,
-      type,
-      quantity: amount,
-      previousQuantity: currentQuantity,
-      newQuantity,
-      reference,
-      note,
-      performedBy,
-      date: new Date().toISOString()
-    };
-
-    setTransactions(prev => [movement, ...prev]);
-
-    return { success: true, movement };
   };
 
+  // --------------------------------------------------
   // PURCHASE MANAGEMENT
+  // --------------------------------------------------
 
-  // Create a purchase order
-  const addPurchase = ({
+  const addPurchase = async ({
     supplierId,
     items,
     notes = "",
-    createdBy = "User"
   }) => {
     if (!supplierId) {
       return {
         success: false,
-        message: "Please select a supplier."
+        message: "Please select a supplier.",
       };
     }
 
@@ -249,21 +684,21 @@ export function InventoryProvider({ children }) {
     if (!supplier) {
       return {
         success: false,
-        message: "Selected supplier was not found."
+        message: "Selected supplier was not found.",
       };
     }
 
     if (supplier.status !== "Active") {
       return {
         success: false,
-        message: "This supplier is not active."
+        message: "This supplier is not active.",
       };
     }
 
     if (!Array.isArray(items) || items.length === 0) {
       return {
         success: false,
-        message: "Please add at least one product."
+        message: "Please add at least one product.",
       };
     }
 
@@ -280,314 +715,126 @@ export function InventoryProvider({ children }) {
       if (!product) {
         return {
           success: false,
-          message: "One of the selected products was not found."
+          message: "One of the selected products was not found.",
         };
       }
 
       if (!Number.isInteger(quantity) || quantity <= 0) {
         return {
           success: false,
-          message: `Enter a valid quantity for ${product.name}.`
+          message: `Enter a valid quantity for ${product.name}.`,
         };
       }
 
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
         return {
           success: false,
-          message: `Enter a valid unit price for ${product.name}.`
+          message: `Enter a valid unit price for ${product.name}.`,
         };
       }
 
       validatedItems.push({
-        productId: product.id,
-        productName: product.name,
-        sku: product.sku,
+        product: product.id,
         quantity,
         unitPrice,
-        total: quantity * unitPrice
       });
     }
 
-    const totalAmount = validatedItems.reduce(
-      (total, item) => total + item.total,
-      0
-    );
+    try {
+      const data = await apiRequest("/purchases", {
+        method: "POST",
+        body: JSON.stringify({
+          purchaseNumber: `PO-${Date.now()}`,
+          supplier: supplierId,
+          items: validatedItems,
+          notes,
+        }),
+      });
 
-    const purchase = {
-      id: `PUR${Date.now()}`,
-      purchaseNumber: `PO-${Date.now()}`,
-      supplierId: supplier.id,
-      supplierName: supplier.name,
-      items: validatedItems,
-      totalAmount,
-      notes,
-      status: "Pending",
-      createdBy,
-      createdAt: new Date().toISOString(),
-      receivedAt: null
-    };
+      await refreshInventory();
 
-    setPurchases(prev => [purchase, ...prev]);
-
-    return {
-      success: true,
-      purchase
-    };
+      return {
+        success: true,
+        purchase: data.purchase
+          ? normalizePurchase(data.purchase)
+          : null,
+        message: data.message || "Purchase order created successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
   };
 
-  // Receive a purchase order and update stock
-  const receivePurchase = (purchaseId, receivedBy = "User") => {
-    const purchase = purchases.find(
-      item => item.id === purchaseId
-    );
-
-    if (!purchase) {
-      return {
-        success: false,
-        message: "Purchase order not found."
-      };
-    }
-
-    if (purchase.status !== "Pending") {
-      return {
-        success: false,
-        message: "Only pending purchases can be received."
-      };
-    }
-
-    // Validate all products before updating anything
-    for (const item of purchase.items) {
-      const productExists = products.some(
-        product => product.id === item.productId
+  const receivePurchase = async purchaseId => {
+    try {
+      const data = await apiRequest(
+        `/purchases/${purchaseId}/receive`,
+        { method: "POST" }
       );
 
-      if (!productExists) {
-        return {
-          success: false,
-          message: `${item.productName} no longer exists.`
-        };
-      }
-    }
+      await refreshInventory();
 
-    const movements = purchase.items.map(item => {
-      const product = products.find(
-        product => product.id === item.productId
+      return {
+        success: true,
+        purchase: data.purchase
+          ? normalizePurchase(data.purchase)
+          : null,
+        message: data.message || "Purchase received successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
+  };
+
+  const cancelPurchase = async purchaseId => {
+    try {
+      const data = await apiRequest(
+        `/purchases/${purchaseId}/cancel`,
+        { method: "POST" }
       );
 
-      const previousQuantity = Number(product.quantity || 0);
-      const newQuantity = previousQuantity + Number(item.quantity);
+      await refreshInventory();
 
       return {
-        id: `TRN${Date.now()}-${item.productId}`,
-        productId: product.id,
-        productName: product.name,
-        sku: product.sku,
-        type: "Stock In",
-        quantity: Number(item.quantity),
-        previousQuantity,
-        newQuantity,
-        reference: purchase.purchaseNumber,
-        note: `Purchase received from ${purchase.supplierName}`,
-        performedBy: receivedBy,
-        date: new Date().toISOString()
+        success: true,
+        message: data.message || "Purchase cancelled successfully.",
       };
-    });
-
-    // Update product quantities
-    setProducts(prev =>
-      prev.map(product => {
-        const movement = movements.find(
-          item => item.productId === product.id
-        );
-
-        return movement
-          ? { ...product, quantity: movement.newQuantity }
-          : product;
-      })
-    );
-
-    // Add stock transactions
-    setTransactions(prev => [...movements, ...prev]);
-
-    // Update purchase status
-    setPurchases(prev =>
-      prev.map(item =>
-        item.id === purchaseId
-          ? {
-            ...item,
-            status: "Received",
-            receivedBy,
-            receivedAt: new Date().toISOString()
-          }
-          : item
-      )
-    );
-
-    return {
-      success: true,
-      movements
-    };
-  };
-
-  // Cancel a pending purchase
-  const cancelPurchase = purchaseId => {
-    const purchase = purchases.find(
-      item => item.id === purchaseId
-    );
-
-    if (!purchase) {
+    } catch (err) {
       return {
         success: false,
-        message: "Purchase order not found."
+        message: err.message,
       };
     }
-
-    if (purchase.status !== "Pending") {
-      return {
-        success: false,
-        message: "Only pending purchases can be cancelled."
-      };
-    }
-
-    setPurchases(prev =>
-      prev.map(item =>
-        item.id === purchaseId
-          ? {
-            ...item,
-            status: "Cancelled",
-            cancelledAt: new Date().toISOString()
-          }
-          : item
-      )
-    );
-
-    return { success: true };
   };
-  const [sales, setSales] = useState(
-    () => storage.get("ims_sales", [])
-  );
 
-  // Alert management
-  const [alerts, setAlerts] = useState(
-    () => storage.get("ims_alerts", [])
-  );
-  useEffect(() => {
-    storage.set("ims_sales", sales);
-  }, [sales]);
-
-  useEffect(() => {
-    storage.set("ims_alerts", alerts);
-  }, [alerts]);
-
-  // Automatically create, update, and resolve stock alerts
-  useEffect(() => {
-    const stockConditions = products.map(product => {
-      const quantity = Number(product.quantity || 0);
-      const minStock = Number(product.minStock ?? 0);
-
-      let type = null;
-      let priority = null;
-      let message = "";
-
-      if (quantity <= 0) {
-        type = "Out of Stock";
-        priority = "Critical";
-        message = `${product.name} is out of stock.`;
-      } else if (quantity <= minStock) {
-        type = "Low Stock";
-        priority = "Warning";
-        message = `${product.name} has reached its minimum stock level.`;
-      }
-
-      return { product, quantity, minStock, type, priority, message };
-    });
-
-    setAlerts(previousAlerts => {
-      let updatedAlerts = previousAlerts.map(alert => {
-        if (alert.status === "Resolved") return alert;
-
-        const condition = stockConditions.find(
-          item => item.product.id === alert.productId
-        );
-
-        // Resolve the old alert when stock recovers or its alert type changes.
-        if (!condition || condition.type !== alert.type) {
-          return {
-            ...alert,
-            status: "Resolved",
-            resolvedAt: new Date().toISOString()
-          };
-        }
-
-        // Keep the alert's stock information current.
-        return {
-          ...alert,
-          productName: condition.product.name,
-          sku: condition.product.sku || "",
-          quantity: condition.quantity,
-          minStock: condition.minStock,
-          message: condition.message,
-          priority: condition.priority
-        };
-      });
-
-      stockConditions.forEach(condition => {
-        if (!condition.type) return;
-
-        const activeAlertExists = updatedAlerts.some(
-          alert =>
-            alert.productId === condition.product.id &&
-            alert.type === condition.type &&
-            alert.status !== "Resolved"
-        );
-
-        if (activeAlertExists) return;
-
-        const newAlert = {
-          id: `ALR${Date.now()}-${condition.product.id}`,
-          productId: condition.product.id,
-          productName: condition.product.name,
-          sku: condition.product.sku || "",
-          type: condition.type,
-          priority: condition.priority,
-          message: condition.message,
-          quantity: condition.quantity,
-          minStock: condition.minStock,
-          status: "Unread",
-          createdAt: new Date().toISOString(),
-          resolvedAt: null,
-          dismissedAt: null
-        };
-
-        updatedAlerts = [newAlert, ...updatedAlerts];
-      });
-
-      return updatedAlerts;
-    });
-  }, [products]);
-
+  // --------------------------------------------------
   // SALES MANAGEMENT
+  // --------------------------------------------------
 
-  // Create a new sales order
-  const addSale = ({
+  const addSale = async ({
     customerName,
     customerEmail = "",
     customerPhone = "",
     items,
     notes = "",
-    createdBy = "User"
   }) => {
     if (!customerName?.trim()) {
       return {
         success: false,
-        message: "Please enter the customer name."
+        message: "Please enter the customer name.",
       };
     }
 
     if (!Array.isArray(items) || items.length === 0) {
       return {
         success: false,
-        message: "Please add at least one product."
+        message: "Please add at least one product.",
       };
     }
 
@@ -596,14 +843,14 @@ export function InventoryProvider({ children }) {
     if (productIds.some(id => !id)) {
       return {
         success: false,
-        message: "Please select a product for every item."
+        message: "Please select a product for every item.",
       };
     }
 
     if (new Set(productIds).size !== productIds.length) {
       return {
         success: false,
-        message: "The same product cannot be added more than once."
+        message: "The same product cannot be added more than once.",
       };
     }
 
@@ -620,280 +867,196 @@ export function InventoryProvider({ children }) {
       if (!product) {
         return {
           success: false,
-          message: "One of the selected products was not found."
+          message: "One of the selected products was not found.",
         };
       }
 
       if (!Number.isInteger(quantity) || quantity <= 0) {
         return {
           success: false,
-          message: `Enter a valid quantity for ${product.name}.`
+          message: `Enter a valid quantity for ${product.name}.`,
         };
       }
 
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
         return {
           success: false,
-          message: `Enter a valid selling price for ${product.name}.`
+          message: `Enter a valid selling price for ${product.name}.`,
         };
       }
 
       validatedItems.push({
         productId: product.id,
-        productName: product.name,
-        sku: product.sku,
         quantity,
         unitPrice,
-        total: quantity * unitPrice
       });
     }
 
-    const totalAmount = validatedItems.reduce(
-      (total, item) => total + item.total,
-      0
-    );
+    try {
+      const data = await apiRequest("/sales", {
+        method: "POST",
+        body: JSON.stringify({
+          customerName: customerName.trim(),
+          customerEmail,
+          customerPhone,
+          items: validatedItems,
+          notes,
+        }),
+      });
 
-    const sale = {
-      id: `SAL${Date.now()}`,
-      salesNumber: `SO-${Date.now()}`,
-      customerName: customerName.trim(),
-      customerEmail,
-      customerPhone,
-      items: validatedItems,
-      totalAmount,
-      notes,
-      status: "Pending",
-      createdBy,
-      createdAt: new Date().toISOString(),
-      completedAt: null
-    };
+      await refreshInventory();
 
-    setSales(prev => [sale, ...prev]);
-
-    return {
-      success: true,
-      sale
-    };
+      return {
+        success: true,
+        sale: data.sale
+          ? normalizeSale(data.sale)
+          : null,
+        message: data.message || "Sales order created successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
+    }
   };
 
-
-  // Complete a sales order and deduct stock
-  const completeSale = (saleId, completedBy = "User") => {
-    const sale = sales.find(item => item.id === saleId);
-
-    if (!sale) {
-      return {
-        success: false,
-        message: "Sales order not found."
-      };
-    }
-
-    if (sale.status !== "Pending") {
-      return {
-        success: false,
-        message: "Only pending sales can be completed."
-      };
-    }
-
-    // Validate stock for every item before making changes
-    for (const item of sale.items) {
-      const product = products.find(
-        product => product.id === item.productId
+  const completeSale = async saleId => {
+    try {
+      const data = await apiRequest(
+        `/sales/${saleId}/complete`,
+        { method: "POST" }
       );
 
-      if (!product) {
-        return {
-          success: false,
-          message: `${item.productName} no longer exists.`
-        };
-      }
+      await refreshInventory();
 
-      const availableStock = Number(product.quantity || 0);
-
-      if (availableStock < item.quantity) {
-        return {
-          success: false,
-          message: `Insufficient stock for ${product.name}. Available: ${availableStock}, Required: ${item.quantity}.`
-        };
-      }
+      return {
+        success: true,
+        sale: data.sale
+          ? normalizeSale(data.sale)
+          : null,
+        message: data.message || "Sale completed successfully.",
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.message,
+      };
     }
+  };
 
-    // Calculate all stock movements
-    const movements = sale.items.map(item => {
-      const product = products.find(
-        product => product.id === item.productId
+  const cancelSale = async saleId => {
+    try {
+      const data = await apiRequest(
+        `/sales/${saleId}/cancel`,
+        { method: "POST" }
       );
 
-      const previousQuantity = Number(product.quantity || 0);
-      const newQuantity = previousQuantity - item.quantity;
+      await refreshInventory();
 
       return {
-        id: `TRN${Date.now()}-${item.productId}`,
-        productId: product.id,
-        productName: product.name,
-        sku: product.sku,
-        type: "Stock Out",
-        quantity: item.quantity,
-        previousQuantity,
-        newQuantity,
-        reference: sale.salesNumber,
-        note: `Sale completed for ${sale.customerName}`,
-        performedBy: completedBy,
-        date: new Date().toISOString()
+        success: true,
+        message: data.message || "Sale cancelled successfully.",
       };
-    });
-
-    // Deduct stock
-    setProducts(prev =>
-      prev.map(product => {
-        const movement = movements.find(
-          item => item.productId === product.id
-        );
-
-        return movement
-          ? { ...product, quantity: movement.newQuantity }
-          : product;
-      })
-    );
-
-    // Add transaction history
-    setTransactions(prev => [...movements, ...prev]);
-
-    // Update sales status
-    setSales(prev =>
-      prev.map(item =>
-        item.id === saleId
-          ? {
-            ...item,
-            status: "Completed",
-            completedBy,
-            completedAt: new Date().toISOString()
-          }
-          : item
-      )
-    );
-
-    return {
-      success: true,
-      movements
-    };
-  };
-
-
-  // Cancel a pending sales order
-  const cancelSale = saleId => {
-    const sale = sales.find(item => item.id === saleId);
-
-    if (!sale) {
+    } catch (err) {
       return {
         success: false,
-        message: "Sales order not found."
+        message: err.message,
       };
     }
+  };
 
-    if (sale.status !== "Pending") {
+  // --------------------------------------------------
+  // ALERT MANAGEMENT
+  // Backend automatically creates and resolves alerts.
+  // --------------------------------------------------
+
+  const resolveAlert = async alertId => {
+    try {
+      const data = await apiRequest(
+        `/alerts/${alertId}/resolve`,
+        { method: "PUT" }
+      );
+
+      await refreshInventory();
+
+      return {
+        success: true,
+        message: data.message || "Alert resolved successfully.",
+      };
+    } catch (err) {
       return {
         success: false,
-        message: "Only pending sales can be cancelled."
+        message: err.message,
       };
     }
-
-    setSales(prev =>
-      prev.map(item =>
-        item.id === saleId
-          ? {
-            ...item,
-            status: "Cancelled",
-            cancelledAt: new Date().toISOString()
-          }
-          : item
-      )
-    );
-
-    return { success: true };
   };
 
-
-  // Mark one alert as read
-  const markAlertRead = alertId => {
-    setAlerts(prev =>
-      prev.map(alert =>
-        alert.id === alertId && alert.status === "Unread"
-          ? { ...alert, status: "Read" }
-          : alert
-      )
-    );
-  };
-
-  // Mark all unread alerts as read
-  const markAllAlertsRead = () => {
-    setAlerts(prev =>
-      prev.map(alert =>
-        alert.status === "Unread"
-          ? { ...alert, status: "Read" }
-          : alert
-      )
-    );
-  };
-
-  // Dismiss an alert without deleting its history
-  const dismissAlert = alertId => {
-    setAlerts(prev =>
-      prev.map(alert =>
-        alert.id === alertId && alert.status !== "Resolved"
-          ? {
-              ...alert,
-              status: "Dismissed",
-              dismissedAt: new Date().toISOString()
-            }
-          : alert
-      )
-    );
-  };
-
-
+  // --------------------------------------------------
+  // CONTEXT VALUES
+  // --------------------------------------------------
 
   return (
     <InventoryContext.Provider
       value={{
         products,
         setProducts,
+
         suppliers,
         setSuppliers,
+
         transactions,
         setTransactions,
+
+        businessTransactions,
+
         purchases,
         setPurchases,
+
+        sales,
+        setSales,
+
+        alerts,
+        setAlerts,
+
         lowStockProducts,
         totalProducts,
         totalStock,
         stockValue,
+
+        loading,
+        error,
+        refreshInventory,
+
         addProduct,
         updateProduct,
         deleteProduct,
+
         adjustStock,
+
         addSupplier,
         updateSupplier,
         deleteSupplier,
+
         addPurchase,
         receivePurchase,
         cancelPurchase,
-        sales,
-        setSales,
+
         addSale,
         completeSale,
         cancelSale,
-        alerts,
-        setAlerts,
-        markAlertRead,
-        markAllAlertsRead,
-        dismissAlert
+
+        resolveAlert,
       }}
     >
       {children}
     </InventoryContext.Provider>
   );
 }
+
+// --------------------------------------------------
+// CUSTOM HOOK
+// --------------------------------------------------
 
 export function useInventory() {
   const context = useContext(InventoryContext);

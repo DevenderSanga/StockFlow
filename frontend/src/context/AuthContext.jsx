@@ -6,217 +6,181 @@ import {
   useState,
 } from "react";
 
-import { demoUsers } from "../data/demoUsers";
+import API_BASE_URL from "../services/api";
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [users, setUsers] = useState(() => {
-    try {
-      const savedUsers = JSON.parse(
-        localStorage.getItem("ims_users") || "[]"
-      );
+const TOKEN_KEY = "stockflow_token";
 
-      if (!Array.isArray(savedUsers)) {
-        return [...demoUsers];
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(null);
+  const [company, setCompany] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Restore the logged-in session from the backend.
+  useEffect(() => {
+    const restoreSession = async () => {
+      const token = localStorage.getItem(TOKEN_KEY);
+
+      if (!token) {
+        setIsLoading(false);
+        return;
       }
 
-      // Preserve updated demo accounts and registered accounts.
-      const combinedUsers = [...demoUsers];
+      try {
+        const response = await fetch(`${API_BASE_URL}/auth/me`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
 
-      savedUsers.forEach(savedUser => {
-        const index = combinedUsers.findIndex(
-          item =>
-            item.id === savedUser.id ||
-            item.email.toLowerCase() ===
-              savedUser.email.toLowerCase()
-        );
+        const data = await response.json();
 
-        if (index !== -1) {
-          combinedUsers[index] = {
-            ...combinedUsers[index],
-            ...savedUser
-          };
-        } else {
-          combinedUsers.push(savedUser);
+        if (!response.ok) {
+          throw new Error(data.message || "Session expired.");
         }
+
+        setUser(data.user);
+        setCompany(data.company);
+      } catch (error) {
+        console.error("Session restoration failed:", error.message);
+
+        localStorage.removeItem(TOKEN_KEY);
+        setUser(null);
+        setCompany(null);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    restoreSession();
+  }, []);
+
+  // Register a Warehouse account using an Admin invitation.
+  const register = async (userData) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: userData.name.trim(),
+          email: userData.email.trim().toLowerCase(),
+          password: userData.password,
+          invitationToken: userData.invitationToken.trim(),
+        }),
       });
 
-      return combinedUsers;
+      const data = await response.json();
+
+      if (!response.ok) {
+        return {
+          success: false,
+          message: data.message || "Registration failed.",
+        };
+      }
+
+      return {
+        success: true,
+        message: data.message || "Registration successful. Please login.",
+      };
     } catch (error) {
-      console.error("Unable to load users:", error);
-      return [...demoUsers];
-    }
-  });
+      console.error("Registration error:", error);
 
-  const [user, setUser] = useState(() => {
+      return {
+        success: false,
+        message: "Unable to connect to the server. Please try again.",
+      };
+    }
+  };
+
+  // Login with email, password and selected role.
+  const login = async (email, password, selectedRole) => {
     try {
-      const savedUser = localStorage.getItem("ims_current_user");
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
-      return null;
-    }
-  });
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          password,
+          role: selectedRole,
+        }),
+      });
 
-  // Persist all users.
-  useEffect(() => {
-    localStorage.setItem("ims_users", JSON.stringify(users));
-  }, [users]);
+      const data = await response.json();
 
-  // Register a new account.
-  const register = userData => {
-    const normalizedEmail = userData.email.trim().toLowerCase();
+      if (!response.ok) {
+        return {
+          success: false,
+          message: data.message || "Invalid login credentials.",
+        };
+      }
 
-    const existingUser = users.find(
-      item => item.email.toLowerCase() === normalizedEmail
-    );
+      if (!data.token || !data.user) {
+        return {
+          success: false,
+          message: "Invalid server response.",
+        };
+      }
 
-    if (existingUser) {
+      localStorage.setItem(TOKEN_KEY, data.token);
+
+      setUser(data.user);
+
+      // Load company information after successful login.
+      const profileResponse = await fetch(`${API_BASE_URL}/auth/me`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${data.token}`,
+        },
+      });
+
+      const profileData = await profileResponse.json();
+
+      if (profileResponse.ok) {
+        setUser(profileData.user);
+        setCompany(profileData.company);
+      } else {
+        throw new Error(
+          profileData.message || "Unable to load account information."
+        );
+      }
+
+      return {
+        success: true,
+        user: profileData.user,
+      };
+    } catch (error) {
+      console.error("Login error:", error);
+
+      localStorage.removeItem(TOKEN_KEY);
+      setUser(null);
+      setCompany(null);
+
       return {
         success: false,
-        message: "An account with this email already exists."
+        message: error.message || "Unable to connect to the server.",
       };
     }
+  };
 
-    const newUser = {
-      id: `USR${Date.now()}`,
-      name: userData.name.trim(),
-      email: normalizedEmail,
-      password: userData.password,
-      role: userData.role,
-      phone: ""
-    };
-
-    setUsers(previousUsers => [...previousUsers, newUser]);
-
+  // Update profile (backend profile API will be added separately).
+  const updateProfile = async () => {
     return {
-      success: true,
-      message: "Registration successful. Please login.",
-      user: newUser
+      success: false,
+      message: "Profile updates are not available yet.",
     };
   };
 
-  // Login with email, password and matching role.
-  const login = (email, password, selectedRole) => {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const foundUser = users.find(
-      item =>
-        item.email.toLowerCase() === normalizedEmail &&
-        item.password === password
-    );
-
-    if (!foundUser) {
-      return {
-        success: false,
-        message: "Invalid email or password."
-      };
-    }
-
-    if (foundUser.role !== selectedRole) {
-      return {
-        success: false,
-        message:
-          "Selected role does not match your registered account."
-      };
-    }
-
-    setUser(foundUser);
-
-    localStorage.setItem(
-      "ims_current_user",
-      JSON.stringify(foundUser)
-    );
-
-    return {
-      success: true,
-      user: foundUser
-    };
-  };
-
-  // Update the logged-in user's profile.
-  const updateProfile = updatedData => {
-    if (!user) {
-      return {
-        success: false,
-        message: "Please login to update your profile."
-      };
-    }
-
-    const name = updatedData.name?.trim();
-    const email = updatedData.email?.trim().toLowerCase();
-    const phone = updatedData.phone?.trim() || "";
-
-    if (!name) {
-      return {
-        success: false,
-        message: "Please enter your name."
-      };
-    }
-
-    if (!email) {
-      return {
-        success: false,
-        message: "Please enter your email address."
-      };
-    }
-
-    const emailExists = users.some(
-      item =>
-        item.id !== user.id &&
-        item.email.toLowerCase() === email
-    );
-
-    if (emailExists) {
-      return {
-        success: false,
-        message: "This email address is already in use."
-      };
-    }
-
-    const updatedUser = {
-      ...user,
-      name,
-      email,
-      phone
-    };
-
-    // Update current session immediately.
-    setUser(updatedUser);
-
-    // Update the saved account.
-    setUsers(previousUsers =>
-      previousUsers.map(item =>
-        item.id === user.id ? updatedUser : item
-      )
-    );
-
-    // Save both records immediately.
-    localStorage.setItem(
-      "ims_current_user",
-      JSON.stringify(updatedUser)
-    );
-
-    const savedUsers = users.map(item =>
-      item.id === user.id ? updatedUser : item
-    );
-
-    localStorage.setItem(
-      "ims_users",
-      JSON.stringify(savedUsers)
-    );
-
-    return {
-      success: true,
-      message: "Profile updated successfully.",
-      user: updatedUser
-    };
-  };
-
-  // Logout current user.
+  // Logout.
   const logout = () => {
+    localStorage.removeItem(TOKEN_KEY);
     setUser(null);
-    localStorage.removeItem("ims_current_user");
+    setCompany(null);
   };
 
   const isAuthenticated = Boolean(user);
@@ -224,13 +188,15 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider
       value={{
-        users,
         user,
+        company,
+        users: [],
         register,
         login,
         logout,
         updateProfile,
-        isAuthenticated
+        isAuthenticated,
+        isLoading,
       }}
     >
       {children}
@@ -242,9 +208,7 @@ export const useAuth = () => {
   const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error(
-      "useAuth must be used inside AuthProvider"
-    );
+    throw new Error("useAuth must be used inside AuthProvider");
   }
 
   return context;

@@ -5,7 +5,8 @@ import { Link, useNavigate } from "react-router-dom";
 import {
     FiUser,
     FiMail,
-    FiLock
+    FiLock,
+    FiKey,
 } from "react-icons/fi";
 
 import { useAuth } from "../../context/AuthContext";
@@ -19,24 +20,26 @@ function Register() {
         email: "",
         password: "",
         confirmPassword: "",
-        role: "warehouse"
+        invitationToken: "",
     });
 
     const [error, setError] = useState("");
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const handleChange = (e) => {
         const { name, value } = e.target;
 
         setForm((previous) => ({
             ...previous,
-            [name]: value
+            [name]: value,
         }));
 
         setError("");
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        setError("");
 
         if (form.password.length < 6) {
             setError("Password must contain at least 6 characters.");
@@ -48,24 +51,37 @@ function Register() {
             return;
         }
 
-        const result = register({
-            name: form.name,
-            email: form.email,
-            password: form.password,
-            role: form.role
-        });
-
-        if (!result.success) {
-            setError(result.message);
+        if (!form.invitationToken.trim()) {
+            setError("Please enter your invitation token.");
             return;
         }
 
-        navigate("/login", {
-            replace: true,
-            state: {
-                message: result.message
+        try {
+            setIsSubmitting(true);
+
+            const result = await register({
+                name: form.name,
+                email: form.email,
+                password: form.password,
+                invitationToken: form.invitationToken,
+            });
+
+            if (!result.success) {
+                setError(result.message);
+                return;
             }
-        });
+
+            navigate("/login", {
+                replace: true,
+                state: {
+                    message: result.message,
+                },
+            });
+        } catch (error) {
+            setError("Unable to register. Please try again.");
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
@@ -73,7 +89,7 @@ function Register() {
 
             <div className="auth-heading">
                 <h2>Create Account</h2>
-                <p>Register to start managing your inventory.</p>
+                <p>Register using your company invitation.</p>
             </div>
 
             {error && (
@@ -110,7 +126,7 @@ function Register() {
                         <input
                             type="email"
                             name="email"
-                            placeholder="Enter your email"
+                            placeholder="Enter your invited email"
                             value={form.email}
                             onChange={handleChange}
                             required
@@ -154,28 +170,28 @@ function Register() {
                 </div>
 
                 <div className="form-group">
-                    <label>Account Role</label>
+                    <label>Company Invitation Token</label>
 
-                    <select
-                        name="role"
-                        value={form.role}
-                        onChange={handleChange}
-                    >
-                        <option value="warehouse">
-                            Warehouse Manager
-                        </option>
+                    <div className="input-with-icon">
+                        <FiKey />
 
-                        <option value="admin">
-                            Administrator 
-                        </option>
-                    </select>
+                        <input
+                            type="text"
+                            name="invitationToken"
+                            placeholder="Enter your invitation token"
+                            value={form.invitationToken}
+                            onChange={handleChange}
+                            required
+                        />
+                    </div>
                 </div>
 
                 <button
                     type="submit"
                     className="auth-submit"
+                    disabled={isSubmitting}
                 >
-                    Create Account
+                    {isSubmitting ? "Creating Account..." : "Create Account"}
                 </button>
 
             </form>
