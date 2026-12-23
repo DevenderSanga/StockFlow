@@ -36,6 +36,7 @@ function AdminLayout() {
 
     const menuItems = [
         { name: "Dashboard", path: "/admin/dashboard", icon: FiGrid },
+        { name: "Warehouse Users", path: "/admin/warehouse-users", icon: FiUsers },
         { name: "Products", path: "/admin/products", icon: FiPackage },
         { name: "Stock", path: "/admin/stock", icon: FiBarChart2 },
         { name: "Suppliers", path: "/admin/suppliers", icon: FiUsers },

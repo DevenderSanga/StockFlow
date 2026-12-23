@@ -158,8 +158,20 @@ const Login = () => {
 
             <div className="auth-bottom">
                 <p>
-                    Don't have an account?{" "}
-                    <Link to="/register">Create Account</Link>
+                    New to StockFlow?
+                </p>
+
+                <p>
+                    <Link to="/company-register">
+                        Register Your Company
+                    </Link>
+                </p>
+
+                <p>
+                    Joining an existing company?{" "}
+                    <Link to="/register">
+                        Create Warehouse Account
+                    </Link>
                 </p>
             </div>
         </div>

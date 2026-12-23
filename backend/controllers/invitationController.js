@@ -1,5 +1,6 @@
 
 const crypto = require("crypto");
+
 const Invitation = require("../models/Invitation");
 const User = require("../models/User");
 
@@ -24,7 +25,6 @@ const createInvitation = async (req, res) => {
 
         const normalizedEmail = email.trim().toLowerCase();
 
-        // Check whether user already exists
         const existingUser = await User.findOne({
             email: normalizedEmail,
         });
@@ -36,14 +36,12 @@ const createInvitation = async (req, res) => {
             });
         }
 
-        // Remove previous unused invitations for this email
         await Invitation.deleteMany({
             email: normalizedEmail,
             clientId: req.user.clientId,
             used: false,
         });
 
-        // Generate secure invitation token
         const token = crypto.randomBytes(32).toString("hex");
 
         const expiresAt = new Date(
@@ -77,4 +75,78 @@ const createInvitation = async (req, res) => {
     }
 };
 
-module.exports = { createInvitation };
+
+// GET REGISTERED WAREHOUSE USERS
+const getWarehouseUsers = async (req, res) => {
+    try {
+        const users = await User.find({
+            clientId: req.user.clientId,
+            role: "warehouse",
+        })
+            .select("name email role createdAt")
+            .sort({ createdAt: -1 });
+
+        return res.status(200).json({
+            success: true,
+            count: users.length,
+            users,
+        });
+    } catch (error) {
+        console.error("Get Warehouse users error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch Warehouse users.",
+        });
+    }
+};
+
+
+// GET COMPANY INVITATIONS
+const getInvitations = async (req, res) => {
+    try {
+        const invitations = await Invitation.find({
+            clientId: req.user.clientId,
+        })
+            .select("email expiresAt used createdAt")
+            .sort({ createdAt: -1 });
+
+        const formattedInvitations = invitations.map((invitation) => {
+            let status = "Pending";
+
+            if (invitation.used) {
+                status = "Used";
+            } else if (new Date(invitation.expiresAt) <= new Date()) {
+                status = "Expired";
+            }
+
+            return {
+                id: invitation._id,
+                email: invitation.email,
+                status,
+                expiresAt: invitation.expiresAt,
+                createdAt: invitation.createdAt,
+            };
+        });
+
+        return res.status(200).json({
+            success: true,
+            count: formattedInvitations.length,
+            invitations: formattedInvitations,
+        });
+    } catch (error) {
+        console.error("Get invitations error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch invitations.",
+        });
+    }
+};
+
+
+module.exports = {
+    createInvitation,
+    getWarehouseUsers,
+    getInvitations,
+};

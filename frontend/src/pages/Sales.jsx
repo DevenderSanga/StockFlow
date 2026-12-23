@@ -204,104 +204,102 @@ function Sales() {
     };
 
     // Create sale
-    const handleSubmit = event => {
-        event.preventDefault();
-        setError("");
+   const handleSubmit = async event => {
+    event.preventDefault();
+    setError("");
 
-        if (!form.customerName.trim()) {
-            setError("Please enter the customer name.");
-            return;
-        }
+    if (!form.customerName.trim()) {
+        setError("Please enter the customer name.");
+        return;
+    }
 
-        if (!form.items.length) {
-            setError("Please add at least one product.");
-            return;
-        }
+    if (!form.items.length) {
+        setError("Please add at least one product.");
+        return;
+    }
 
-        if (form.items.some(item => !item.productId)) {
-            setError("Please select a product for every item.");
-            return;
-        }
+    if (form.items.some(item => !item.productId)) {
+        setError("Please select a product for every item.");
+        return;
+    }
 
-        if (
-            new Set(form.items.map(item => item.productId)).size !==
-            form.items.length
-        ) {
-            setError(
-                "The same product cannot be added more than once. Please combine its quantity."
-            );
-            return;
-        }
+    if (
+        new Set(form.items.map(item => item.productId)).size !==
+        form.items.length
+    ) {
+        setError(
+            "The same product cannot be added more than once. Please combine its quantity."
+        );
+        return;
+    }
 
-        const result = addSale({
-            customerName: form.customerName,
-            customerEmail: form.customerEmail,
-            customerPhone: form.customerPhone,
-            notes: form.notes,
-            items: form.items,
-            createdBy: user?.name || "User"
-        });
+    const result = await addSale({
+        customerName: form.customerName,
+        customerEmail: form.customerEmail,
+        customerPhone: form.customerPhone,
+        notes: form.notes,
+        items: form.items,
+        createdBy: user?.name || "User"
+    });
 
-        if (!result.success) {
-            setError(result.message);
-            return;
-        }
+    if (!result.success) {
+        setError(result.message);
+        return;
+    }
 
-        closeModal();
-    };
-
+    closeModal();
+};
     // Complete sale
-    const handleComplete = sale => {
-        const confirmed = window.confirm(
-            `Complete ${sale.salesNumber}? The required stock will be deducted.`
-        );
+  const handleComplete = async sale => {
+    const confirmed = window.confirm(
+        `Complete ${sale.salesNumber}? The required stock will be deducted.`
+    );
 
-        if (!confirmed) return;
+    if (!confirmed) return;
 
-        const result = completeSale(
-            sale.id,
-            user?.name || "User"
-        );
+    const result = await completeSale(
+        sale.id,
+        user?.name || "User"
+    );
 
-        if (!result.success) {
-            alert(result.message);
-            return;
-        }
+    if (!result.success) {
+        alert(result.message);
+        return;
+    }
 
-        if (selectedSale?.id === sale.id) {
-            setSelectedSale({
-                ...sale,
-                status: "Completed",
-                completedBy: user?.name || "User",
-                completedAt: new Date().toISOString()
-            });
-        }
+    if (selectedSale?.id === sale.id) {
+        setSelectedSale({
+            ...sale,
+            status: "Completed",
+            completedBy: user?.name || "User",
+            completedAt: new Date().toISOString()
+        });
+    }
 
-        alert("Sale completed successfully. Stock has been updated.");
-    };
+    alert("Sale completed successfully. Stock has been updated.");
+};
 
-    // Cancel sale
-    const handleCancel = sale => {
-        const confirmed = window.confirm(
-            `Are you sure you want to cancel ${sale.salesNumber}?`
-        );
+ const handleCancel = async sale => {
+    const confirmed = window.confirm(
+        `Are you sure you want to cancel ${sale.salesNumber}?`
+    );
 
-        if (!confirmed) return;
+    if (!confirmed) return;
 
-        const result = cancelSale(sale.id);
+    const result = await cancelSale(sale.id);
 
-        if (!result.success) {
-            alert(result.message);
-            return;
-        }
+    if (!result.success) {
+        alert(result.message);
+        return;
+    }
 
-        if (selectedSale?.id === sale.id) {
-            setSelectedSale({
-                ...sale,
-                status: "Cancelled"
-            });
-        }
-    };
+    if (selectedSale?.id === sale.id) {
+        setSelectedSale({
+            ...sale,
+            status: "Cancelled"
+        });
+    }
+};
 
     const getStatusClass = status => {
         if (status === "Completed") return "completed";

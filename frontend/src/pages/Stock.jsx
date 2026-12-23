@@ -122,15 +122,16 @@ function Stock() {
     setForm(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = event => {
+  const handleSubmit = async event => {
     event.preventDefault();
+
     setError("");
     setSuccess("");
 
-    const result = adjustStock({
+    const result = await adjustStock({
       ...form,
       quantity: Number(form.quantity),
-      performedBy: user?.name || user?.email || "User"
+      performedBy: user?.name || user?.email || "User",
     });
 
     if (!result.success) {
@@ -139,13 +140,12 @@ function Stock() {
     }
 
     setSuccess(
-      `${form.type} recorded successfully. New stock: ${result.movement.newQuantity} units.`
+      `${form.type} recorded successfully. New stock: ${result.movement?.newQuantity ?? "updated"} units.`
     );
 
     setForm(EMPTY_FORM);
     setShowModal(false);
   };
-
   const formatDate = date => {
     if (!date) return "—";
 
@@ -398,9 +398,8 @@ function Stock() {
                     </td>
                     <td>
                       <span
-                        className={`movement-badge ${
-                          item.type === "Stock In" ? "in" : "out"
-                        }`}
+                        className={`movement-badge ${item.type === "Stock In" ? "in" : "out"
+                          }`}
                       >
                         {item.type === "Stock In" ? (
                           <FiArrowDownCircle />
@@ -552,9 +551,8 @@ function Stock() {
 
                 <button
                   type="submit"
-                  className={`stock-submit-btn ${
-                    form.type === "Stock In" ? "in" : "out"
-                  }`}
+                  className={`stock-submit-btn ${form.type === "Stock In" ? "in" : "out"
+                    }`}
                   disabled={products.length === 0}
                 >
                   {form.type === "Stock In" ? "Confirm Stock In" : "Confirm Stock Out"}

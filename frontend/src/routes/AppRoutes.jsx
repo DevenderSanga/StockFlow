@@ -28,6 +28,7 @@ import Alerts from "../pages/Alerts";
 import Transactions from "../pages/Transactions";
 import Reports from "../pages/Reports";
 import Settings from "../pages/Settings";
+import WarehouseUsers from "../pages/admin/WarehouseUsers";
 
 function LoadingScreen() {
     return (
@@ -35,6 +36,17 @@ function LoadingScreen() {
             <div className="page-header">
                 <h2>Loading StockFlow...</h2>
                 <p>Please wait while we verify your account.</p>
+            </div>
+        </div>
+    );
+}
+
+function WarehouseUsersPlaceholder() {
+    return (
+        <div className="page-container">
+            <div className="page-header">
+                <h2>Warehouse Users</h2>
+                <p>Manage your company's warehouse accounts.</p>
             </div>
         </div>
     );
@@ -117,6 +129,10 @@ function AppRoutes() {
                     <Route path="products" element={<Products />} />
                     <Route path="stock" element={<Stock />} />
                     <Route path="suppliers" element={<Suppliers />} />
+                    <Route
+                        path="warehouse-users"
+                        element={<WarehouseUsers />}
+                    />
                     <Route path="purchases" element={<Purchases />} />
                     <Route path="sales" element={<Sales />} />
                     <Route path="alerts" element={<Alerts />} />

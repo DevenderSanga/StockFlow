@@ -3,15 +3,38 @@ const express = require("express");
 const router = express.Router();
 
 const {
-  createInvitation,
+    createInvitation,
+    getWarehouseUsers,
+    getInvitations,
 } = require("../controllers/invitationController");
 
 const {
-  protect,
-  authorize,
+    protect,
+    authorize,
 } = require("../middleware/authMiddleware");
 
-// Only authenticated Admins can invite Warehouse users
-router.post("/", protect, authorize("admin"), createInvitation);
+// Get registered Warehouse users
+router.get(
+    "/users",
+    protect,
+    authorize("admin"),
+    getWarehouseUsers
+);
+
+// Get company invitations
+router.get(
+    "/",
+    protect,
+    authorize("admin"),
+    getInvitations
+);
+
+// Create Warehouse invitation
+router.post(
+    "/",
+    protect,
+    authorize("admin"),
+    createInvitation
+);
 
 module.exports = router;

@@ -23,7 +23,6 @@ router.get("/:id", protect, getSaleById);
 
 // Create sale (Admin only)
 router.post("/", protect, authorize("admin"), createSale);
-router.put("/:id/complete", protect, authorize("admin"), completeSale);
-router.put("/:id/cancel", protect, authorize("admin"), cancelSale);
-
+router.post("/:id/complete", protect, authorize("admin"), completeSale);
+router.post("/:id/cancel", protect, authorize("admin"), cancelSale);
 module.exports = router;

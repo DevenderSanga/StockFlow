@@ -20,7 +20,7 @@ router.get("/:id", protect, getPurchaseById);
 
 // Only Admin can create purchases
 router.post("/", protect, authorize("admin"), createPurchase);
-router.put("/:id/receive", protect, authorize("admin"), receivePurchase);
-router.put("/:id/cancel", protect, authorize("admin"), cancelPurchase);
+router.post("/:id/receive", protect, authorize("admin"), receivePurchase);
+router.post("/:id/cancel", protect, authorize("admin"), cancelPurchase);
 
 module.exports = router;

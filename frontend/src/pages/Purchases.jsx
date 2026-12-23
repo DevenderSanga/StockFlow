@@ -198,7 +198,7 @@ function Purchases() {
     0
   );
 
-  const handleSubmit = event => {
+  const handleSubmit = async event => {
     event.preventDefault();
     setError("");
 
@@ -226,7 +226,7 @@ function Purchases() {
       return;
     }
 
-    const result = addPurchase({
+    const result = await addPurchase({
       supplierId: form.supplierId,
       items: form.items,
       notes: form.notes,
@@ -241,56 +241,53 @@ function Purchases() {
     closeModal();
   };
 
-  const handleReceive = purchase => {
-    const confirmed = window.confirm(
-      `Receive purchase ${purchase.purchaseNumber}? Stock quantities will be updated automatically.`
-    );
+  const handleReceive = async purchase => {
+  const confirmed = window.confirm(
+    `Receive purchase ${purchase.purchaseNumber}? Stock quantities will be updated automatically.`
+  );
 
-    if (!confirmed) return;
+  if (!confirmed) return;
 
-    const result = receivePurchase(
-      purchase.id,
-      user?.name || "User"
-    );
+  const result = await receivePurchase(purchase.id);
 
-    if (!result.success) {
-      alert(result.message);
-      return;
-    }
+  if (!result.success) {
+    alert(result.message);
+    return;
+  }
 
-    if (selectedPurchase?.id === purchase.id) {
-      setSelectedPurchase({
-        ...purchase,
-        status: "Received",
-        receivedBy: user?.name || "User",
-        receivedAt: new Date().toISOString()
-      });
-    }
+  if (selectedPurchase?.id === purchase.id) {
+    setSelectedPurchase({
+      ...purchase,
+      status: "Received",
+      receivedBy: user?.name || "User",
+      receivedAt: new Date().toISOString()
+    });
+  }
 
-    alert("Purchase received successfully. Stock has been updated.");
-  };
+  alert("Purchase received successfully. Stock has been updated.");
+};
 
-  const handleCancel = purchase => {
-    const confirmed = window.confirm(
-      `Are you sure you want to cancel ${purchase.purchaseNumber}?`
-    );
+ const handleCancel = async purchase => {
+  const confirmed = window.confirm(
+    `Are you sure you want to cancel ${purchase.purchaseNumber}?`
+  );
 
-    if (!confirmed) return;
+  if (!confirmed) return;
 
-    const result = cancelPurchase(purchase.id);
+  const result = await cancelPurchase(purchase.id);
 
-    if (!result.success) {
-      alert(result.message);
-      return;
-    }
+  if (!result.success) {
+    alert(result.message);
+    return;
+  }
 
-    if (selectedPurchase?.id === purchase.id) {
-      setSelectedPurchase({
-        ...purchase,
-        status: "Cancelled"
-      });
-    }
-  };
+  if (selectedPurchase?.id === purchase.id) {
+    setSelectedPurchase({
+      ...purchase,
+      status: "Cancelled"
+    });
+  }
+};
 
   const getStatusClass = status => {
     if (status === "Received") return "received";
