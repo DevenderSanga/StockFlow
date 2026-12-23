@@ -9,7 +9,6 @@ import {
 import API_BASE_URL from "../services/api";
 
 const AuthContext = createContext(null);
-
 const TOKEN_KEY = "stockflow_token";
 
 export const AuthProvider = ({ children }) => {
@@ -17,7 +16,7 @@ export const AuthProvider = ({ children }) => {
   const [company, setCompany] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Restore the logged-in session from the backend.
+  // RESTORE EXISTING LOGIN SESSION
   useEffect(() => {
     const restoreSession = async () => {
       const token = localStorage.getItem(TOKEN_KEY);
@@ -57,7 +56,51 @@ export const AuthProvider = ({ children }) => {
     restoreSession();
   }, []);
 
-  // Register a Warehouse account using an Admin invitation.
+  // REGISTER NEW COMPANY AND FIRST ADMIN
+  const registerCompany = async (companyData) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/clients/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          companyName: companyData.companyName.trim(),
+          companyEmail: companyData.companyEmail.trim().toLowerCase(),
+          name: companyData.name.trim(),
+          email: companyData.email.trim().toLowerCase(),
+          password: companyData.password,
+          phone: companyData.phone?.trim() || "",
+          address: companyData.address?.trim() || "",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        return {
+          success: false,
+          message: data.message || "Company registration failed.",
+        };
+      }
+
+      return {
+        success: true,
+        message:
+          data.message ||
+          "Company registered successfully. Please login.",
+      };
+    } catch (error) {
+      console.error("Company registration error:", error);
+
+      return {
+        success: false,
+        message: "Unable to connect to the server. Please try again.",
+      };
+    }
+  };
+
+  // REGISTER WAREHOUSE USER USING INVITATION
   const register = async (userData) => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/register`, {
@@ -84,7 +127,8 @@ export const AuthProvider = ({ children }) => {
 
       return {
         success: true,
-        message: data.message || "Registration successful. Please login.",
+        message:
+          data.message || "Registration successful. Please login.",
       };
     } catch (error) {
       console.error("Registration error:", error);
@@ -96,7 +140,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Login with email, password and selected role.
+  // LOGIN USER
   const login = async (email, password, selectedRole) => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
@@ -128,10 +172,8 @@ export const AuthProvider = ({ children }) => {
       }
 
       localStorage.setItem(TOKEN_KEY, data.token);
-
       setUser(data.user);
 
-      // Load company information after successful login.
       const profileResponse = await fetch(`${API_BASE_URL}/auth/me`, {
         method: "GET",
         headers: {
@@ -141,14 +183,14 @@ export const AuthProvider = ({ children }) => {
 
       const profileData = await profileResponse.json();
 
-      if (profileResponse.ok) {
-        setUser(profileData.user);
-        setCompany(profileData.company);
-      } else {
+      if (!profileResponse.ok) {
         throw new Error(
           profileData.message || "Unable to load account information."
         );
       }
+
+      setUser(profileData.user);
+      setCompany(profileData.company);
 
       return {
         success: true,
@@ -168,15 +210,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  // Update profile (backend profile API will be added separately).
-  const updateProfile = async () => {
-    return {
-      success: false,
-      message: "Profile updates are not available yet.",
-    };
-  };
+  // PROFILE UPDATE PLACEHOLDER
+  const updateProfile = async () => ({
+    success: false,
+    message: "Profile updates are not available yet.",
+  });
 
-  // Logout.
+  // LOGOUT
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
@@ -192,6 +232,7 @@ export const AuthProvider = ({ children }) => {
         company,
         users: [],
         register,
+        registerCompany,
         login,
         logout,
         updateProfile,

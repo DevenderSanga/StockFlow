@@ -14,6 +14,7 @@ import WarehouseLayout from "../layouts/WarehouseLayout";
 
 import Login from "../pages/auth/Login";
 import Register from "../pages/auth/Register";
+import CompanyRegister from "../pages/auth/CompanyRegister";
 
 import AdminDashboard from "../pages/admin/Dashboard";
 import WarehouseDashboard from "../pages/warehouse/Dashboard";
@@ -92,19 +93,6 @@ function ProtectedRoute({ role }) {
     return <Outlet />;
 }
 
-function PlaceholderPage() {
-    return (
-        <div className="page-container">
-            <div className="page-header">
-                <h1>Module Coming Soon</h1>
-                <p>
-                    This module will be implemented in the upcoming development stages.
-                </p>
-            </div>
-        </div>
-    );
-}
-
 function AppRoutes() {
     return (
         <Routes>
@@ -115,6 +103,10 @@ function AppRoutes() {
                 <Route element={<AuthLayout />}>
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
+                    <Route
+                        path="/company-register"
+                        element={<CompanyRegister />}
+                    />
                 </Route>
             </Route>
 
